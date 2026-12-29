@@ -35,6 +35,16 @@ O login abre uma janela simulada do Google. Para liberar a conta criada nela, ab
 
 A busca de capas precisa de uma chave gratuita da [RAWG](https://rawg.io/apidocs) em `.env.local` (veja `.env.example`). Sem ela, a capa pode ser informada por link.
 
+### Com um projeto de teste no Firebase
+
+Para usar o login do Google e o Firestore de verdade sem tocar em produção, copie `.env.example` para `.env.staging.local`, preencha com a configuração do app web do projeto de teste e rode:
+
+```bash
+npm run dev:staging
+```
+
+Esse modo não usa os emuladores. O projeto precisa dos passos de [Firebase](#1-firebase), incluindo as regras publicadas.
+
 ## Testes
 
 | Comando              | O que faz                                    |
