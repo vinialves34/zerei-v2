@@ -1,0 +1,87 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function hasVerifiedEmail() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    // Quem pode usar o sistema: um documento por e-mail em allowedEmails, criado no
+    // console do Firebase. Liberar um amigo não exige publicar as regras de novo.
+    function isAllowed() {
+      return hasVerifiedEmail()
+        && exists(/databases/$(database)/documents/allowedEmails/$(request.auth.token.email));
+    }
+
+    match /allowedEmails/{email} {
+      allow get: if hasVerifiedEmail() && request.auth.token.email == email;
+    }
+
+    match /users/{uid} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid && isAllowed();
+      }
+
+      allow get: if isOwner();
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['lastSeenLevel'])
+        && request.resource.data.lastSeenLevel is int
+        && request.resource.data.lastSeenLevel >= 1;
+
+      match /games/{gameId} {
+        function isValidGame(game) {
+          return game.keys().hasAll(['title', 'status', 'rawgId', 'coverUrl', 'createdAt'])
+            && game.keys().hasOnly(['title', 'status', 'rawgId', 'coverUrl', 'createdAt'])
+            && game.title is string && game.title.size() >= 1 && game.title.size() <= 255
+            && game.status in ['backlog', 'playing', 'paused', 'completed', 'dropped']
+            && (game.rawgId == null || (game.rawgId is int && game.rawgId >= 1))
+            && (game.coverUrl == null
+              || (game.coverUrl is string && game.coverUrl.size() <= 2048
+                && game.coverUrl.matches('https://.+')));
+        }
+
+        allow read, delete: if isOwner();
+        allow create: if isOwner()
+          && isValidGame(request.resource.data)
+          && request.resource.data.createdAt == request.time;
+        allow update: if isOwner()
+          && isValidGame(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt;
+      }
+
+      match /playthroughs/{playthroughId} {
+        function isValidPlaythrough(playthrough) {
+          return playthrough.keys().hasAll(['gameId', 'completedAt', 'platform', 'rating', 'completionLevel', 'createdAt'])
+            && playthrough.keys().hasOnly(['gameId', 'completedAt', 'platform', 'rating', 'completionLevel', 'createdAt'])
+            && playthrough.gameId is string
+            && playthrough.completedAt is string
+            && playthrough.completedAt.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+            && playthrough.platform in ['pc', 'ps5', 'ps4', 'ps3', 'ps2', 'ps1', 'psp', 'xbox-series', 'xbox-one', 'xbox-360', 'switch', 'wii-u', 'wii', '3ds', 'ds', 'n64', 'snes', 'other']
+            && playthrough.rating is int && playthrough.rating >= 1 && playthrough.rating <= 5
+            && playthrough.completionLevel in ['story', 'full', 'platinum'];
+        }
+
+        allow read, delete: if isOwner();
+        // O jogo pode nascer no mesmo lote da zerada, por isso existsAfter.
+        allow create: if isOwner()
+          && isValidPlaythrough(request.resource.data)
+          && request.resource.data.createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(uid)/games/$(request.resource.data.gameId));
+        allow update: if isOwner()
+          && isValidPlaythrough(request.resource.data)
+          && request.resource.data.gameId == resource.data.gameId
+          && request.resource.data.createdAt == resource.data.createdAt;
+      }
+
+      match /goals/{year} {
+        allow read, delete: if isOwner();
+        allow create, update: if isOwner()
+          && year.matches('[0-9]{4}')
+          && request.resource.data.keys().hasOnly(['target'])
+          && request.resource.data.target is int
+          && request.resource.data.target >= 1
+          && request.resource.data.target <= 999;
+      }
+    }
+  }
+}
